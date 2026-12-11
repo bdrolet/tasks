@@ -87,7 +87,7 @@ Or the CLI, which does the same and prints ref-first TSV: `task-next`,
 - `GET /ranking` — every task in score order. `bucket` = `next` (default) |
   `nudge` | `snoozed` | `excluded`; or `list` = `overcommitted` | `stale` |
   `nudge`. `explain=true` adds `components` (P, U, I, B, A, C, points,
-  effective_due, due_source (hard | inferred | horizon | none), soft, slack,
+  effective_due, due_source (hard | target | inferred | horizon | none), soft, slack,
   effective_slack, days_stale, starvation_boost, waiting_source (tag | override | model | none), waiting_confidence, wait_released, unenriched) and
   the model's one-line `reason`.
 - Overrides (`PUT /tasks/{gid}/overrides`, null clears; `waiting_on: ""` means not waiting — CLI `waiting_on=-`): `pinned_rank`
@@ -95,6 +95,13 @@ Or the CLI, which does the same and prints ref-first TSV: `task-next`,
   overrides `waiting_on`, `impact`, `energy`, `due_date_inferred`,
   `story_points`. Tags beat overrides: `impact:high`, `energy:deep`,
   `waiting:<who>`.
+- **Target dates.** `due_on` is for hard external deadlines only. A date Ben
+  aims for ("push X to Friday", "reschedule X", a cadence tick) is the task's
+  "Target date" field, `PATCH /tasks/{gid} {"target_date": "YYYY-MM-DD"}`. It
+  resolves as `due_source: target` (shown `due YYYY-MM-DD~`), ahead of any
+  inferred date, caps urgency at `soft_cap_inferred`, never makes a must-do
+  or the overcommitted list, and is not inherited by subtasks. Never write
+  `due_on` for one. Moving a real hard date is an Asana edit (editing-tasks).
 - The ranking is materialised by events; a write is reflected within
   seconds, not instantly — re-read after a write before reporting the new order.
 

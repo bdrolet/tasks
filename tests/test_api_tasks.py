@@ -26,7 +26,13 @@ def no_db(monkeypatch):
 @pytest.fixture(autouse=True)
 def fields(monkeypatch):
     monkeypatch.setattr(
-        cf, "gids", lambda refresh=False: {"Story points": "cf-points", "Started at": "cf-started"}
+        cf,
+        "gids",
+        lambda refresh=False: {
+            "Story points": "cf-points",
+            "Started at": "cf-started",
+            "Target date": "cf-target",
+        },
     )
     published = []
     monkeypatch.setattr(
@@ -715,3 +721,67 @@ def test_patch_self_dependency_is_400_before_any_write(monkeypatch, fields, key)
     assert resp.status_code == 400
     assert "cannot depend on itself" in resp.json()["detail"]
     assert captured["update"] is None and "dep" not in captured and fields == []
+
+
+# --- target date (hard-due-dates-only spec, D1) ---------------------------
+
+
+def test_detail_exposes_target_date(monkeypatch):
+    detail = dict(
+        DETAIL,
+        custom_fields=[
+            {"gid": "cf-target", "name": "Target date", "date_value": {"date": "2026-12-18"}}
+        ],
+    )
+    monkeypatch.setattr(asana, "get_task_detail", lambda gid, opt_fields=None: detail)
+    monkeypatch.setattr(asana, "get_stories", lambda gid: [])
+    assert client.get("/tasks/t1", headers=AUTH).json()["target_date"] == "2026-12-18"
+
+
+def test_patch_sets_and_clears_target_date(monkeypatch, fields):
+    monkeypatch.setattr(asana, "get_task_detail", lambda gid, opt_fields=None: dict(DETAIL))
+    sent = []
+    monkeypatch.setattr(asana, "update_task", lambda gid, f: sent.append(f))
+    monkeypatch.setattr("api.routers.tasks.task_index.refresh", lambda gid: None)
+    assert (
+        client.patch("/tasks/t1", headers=AUTH, json={"target_date": "2026-12-18"}).status_code
+        == 200
+    )
+    client.patch("/tasks/t1", headers=AUTH, json={"target_date": None})
+    assert sent == [
+        {"custom_fields": {"cf-target": {"date": "2026-12-18"}}},
+        {"custom_fields": {"cf-target": None}},
+    ]
+
+
+def test_create_with_target_date_sets_field_not_due_on(monkeypatch, fields):
+    created = {}
+    monkeypatch.setattr(
+        asana,
+        "create_task_from_fields",
+        lambda f: created.update(f) or CreatedTask(gid="n1", permalink_url="u"),
+    )
+    monkeypatch.setattr(asana, "add_task_to_section", lambda *a: None)
+    sent = []
+    monkeypatch.setattr(asana, "update_task", lambda gid, f: sent.append((gid, f)))
+    monkeypatch.setattr("api.routers.tasks.task_index.refresh", lambda gid: None)
+    resp = client.post("/tasks", headers=AUTH, json={"name": "Do it", "target_date": "2026-12-18"})
+    assert resp.status_code == 201
+    assert "due_on" not in created
+    assert sent == [("n1", {"custom_fields": {"cf-target": {"date": "2026-12-18"}}})]
+
+
+def test_create_with_target_date_but_no_field_is_503_before_creating(monkeypatch, fields):
+    def missing(name):
+        raise RuntimeError(f"custom field {name!r} missing — run scripts/setup_custom_fields.py")
+
+    monkeypatch.setattr(cf, "field_gid", missing)
+    created = []
+    monkeypatch.setattr(asana, "create_task_from_fields", lambda f: created.append(f))
+    resp = client.post("/tasks", headers=AUTH, json={"name": "Do it", "target_date": "2026-12-18"})
+    assert resp.status_code == 503 and created == []
+
+
+def test_target_date_must_be_iso(monkeypatch, fields):
+    resp = client.patch("/tasks/t1", headers=AUTH, json={"target_date": "next week"})
+    assert resp.status_code == 422

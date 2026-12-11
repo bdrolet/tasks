@@ -1,4 +1,5 @@
-"""The two custom fields the prioritizer owns, resolved by name (D1).
+"""The custom fields the prioritizer owns, resolved by name (D1): story points,
+started-at, and the target date (hard-due-dates-only spec, D1).
 
 Field gids are workspace-scoped and stable, so one listing per process is
 enough; `gids(refresh=True)` re-reads after the setup script creates them.
@@ -15,9 +16,11 @@ logger = logging.getLogger(__name__)
 
 STORY_POINTS = "Story points"
 STARTED_AT = "Started at"
+TARGET_DATE = "Target date"
 _SPECS: dict[str, tuple[str, int | None]] = {
     STORY_POINTS: ("number", 0),
     STARTED_AT: ("date", None),
+    TARGET_DATE: ("date", None),
 }
 
 _cache: dict[str, str] | None = None
@@ -44,6 +47,14 @@ def read(task: dict) -> tuple[int | None, date | None]:
     return points, started
 
 
+def read_target(task: dict) -> date | None:
+    """The "Target date" custom field: Ben's soft date, never a deadline."""
+    for f in task.get("custom_fields") or []:
+        if f.get("name") == TARGET_DATE and (f.get("date_value") or {}).get("date"):
+            return date.fromisoformat(f["date_value"]["date"][:10])
+    return None
+
+
 def field_gid(name: str) -> str:
     """The field's gid, re-listing once on a miss; RuntimeError when absent."""
     gid = gids().get(name) or gids(refresh=True).get(name)
@@ -67,8 +78,12 @@ def set_started_at(task_gid: str, day: date | None) -> None:
     asana.update_task(task_gid, {"custom_fields": {field_gid(STARTED_AT): date_value(day)}})
 
 
+def set_target_date(task_gid: str, day: date | str | None) -> None:
+    asana.update_task(task_gid, {"custom_fields": {field_gid(TARGET_DATE): date_value(day)}})
+
+
 def ensure(project_gids: list[str]) -> dict[str, str]:
-    """Create the fields that are missing and attach both to every project.
+    """Create the fields that are missing and attach each to every project.
     Attaching an already-attached field is an Asana no-op error we ignore."""
     existing = {f["name"]: f for f in asana.list_custom_fields()}
     out: dict[str, str] = {}

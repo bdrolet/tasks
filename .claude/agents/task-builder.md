@@ -88,8 +88,14 @@ Against the standard you read in step 1:
   | P1 | Needs to be done — a real obligation or meaningful opportunity; will matter if ignored |
   | P2 | Would be pretty great — worthwhile, not essential; low cost if skipped |
   | P3 | Nice to have — minor, low-stakes, or informational |
-- **`due_on`** — only when a real date is known, from the request or from something you
-  found. Never fabricate one, and never invent a deadline to create urgency.
+- **`due_on`** — a **hard external deadline** only: a date imposed from outside the
+  task (a court or filing date, a vendor or agency cutoff, an expiry, a scheduled
+  event), from the request or from something you found. Ask "does missing this date
+  cost anything beyond Ben's own plan?" If not, it is not a due date. Never fabricate
+  one, and never invent a deadline to create urgency.
+- **`target_date`**: a date Ben *aims* for ("get to it next week", "by Friday",
+  a cadence tick) with no outside consequence. It goes in `target_date` (the Asana
+  "Target date" field), **never** `due_on`. Report it as `target <date>`.
 - **`tags`** — reuse the existing vocabulary; fetch it first and only coin a new
   kebab-case topic tag when nothing fits:
   `curl -s "$BASE/tags" -H "Authorization: Bearer $TOKEN"`
@@ -136,13 +142,18 @@ unsure of it, it belongs in the open-questions comment instead.
 ```bash
 curl -s -XPOST "$BASE/tasks" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"name":"...","priority":"P1","context":"...","key_points":["..."],
-       "links":[["https://...","label"]],"due_on":"YYYY-MM-DD","tags":["..."],
+       "links":[["https://...","label"]],"due_on":"YYYY-MM-DD","target_date":"YYYY-MM-DD",
+       "tags":["..."],
        "project":"...","section":"..."}'
 # -> {"task_gid":"...","permalink_url":"..."}
 ```
 
 A 400 on an unknown `project`/`section` returns the valid names — retry once with one of
 them. Any other non-2xx: stop and report the error verbatim. Do not retry blindly.
+
+A 503 naming `setup_custom_fields.py` means the "Target date" field is not set up yet. No
+task was made. Retry without `target_date`, then report the intended date. Never fall back
+to `due_on`.
 
 ## 6. Comment
 
@@ -165,7 +176,7 @@ Your final message is the report. Keep it short — the task holds the detail.
 **Created:**
 ```
 CREATED — <permalink_url>
-[P1] <title>   ·  due <date or "none">  ·  tags: <tags>  ·  <project>/<section>
+[P1] <title>   ·  due <date or "none">  ·  target <date or "none">  ·  tags: <tags>  ·  <project>/<section>
 Researched: <one line, or "nothing needed — request was complete">
 Open questions: <one line, or "none">
 ```

@@ -130,10 +130,30 @@ a task in several projects at once by preferring `ASANA_PROJECT_ID`, then the
 managed map's declaration order; a subtask has no memberships and gets no Done
 move at all.
 
+## Due dates are hard deadlines only
+
+An Asana `due_on` means a date imposed from outside the task: a filing or
+court date, a vendor or agency cutoff, an expiry, a scheduled event. A date
+Ben only aims for is a **target date**: the Asana "Target date" custom field
+(`services/custom_fields.py`, beside "Story points" and "Started at"; tasks-api
+`target_date` on create/patch/fetch). The prioritizer gathers it into
+`task_facts.target_date` and ranks it as `due_source = "target"`: after a hard
+date (own or an ancestor's), ahead of any inference, soft-capped, never
+inherited, and never in the must-do, overcommitment or `stale_dates` logic.
+`due_date_inferred` is the model's inference again. The pipeline
+(`services/deadline.py`, explicit P0/P1 deadlines only) already complies, and
+the agents and skills route self-set targets to `target_date`. Setup: run
+`scripts/setup_custom_fields.py`, then once `scripts/migrate_target_dates.py`
+(dry run by default) to move the old override dates. Design:
+`docs/superpowers/specs/2026-12-07-hard-due-dates-only-design.md`.
+
 ## Recurring tasks
 
 A task tagged `repeat:3mo` creates its next occurrence when it is completed,
-due `completion date + interval` — completion-anchored, not calendar-anchored.
+with a **target date** of `completion date + interval`, completion-anchored and
+not calendar-anchored. A series that also carries `due:hard` (its cadence is
+imposed from outside) gets a hard `due_on` instead. The target is set after
+creation and best-effort: a missing field loses the date, never the successor.
 The rule lives in the Asana tag, not the database: `services/recurrence.py`
 parses it, `handlers/task_complete.py` acts on it before the Done move.
 Grammar is `repeat:<count><unit>` with unit `d`/`w`/`mo`/`y` (spelled-out

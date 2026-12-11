@@ -1,4 +1,4 @@
-ruff>=0.4
+ruff>=0.17,<0.18  # minor releases add lint rules; bump deliberately
 mypy>=1.10
 pytest>=8.0
 pre-commit>=3.7
@@ -14,7 +14,7 @@ psycopg[binary]>=3.1
 python-dateutil>=2.9
 pg8000>=1.31
 cloud-sql-python-connector>=1.7.0
-opentelemetry-sdk>=1.24
-opentelemetry-exporter-otlp-proto-http>=1.24
+opentelemetry-sdk>=1.24,<1.46  # 1.46 removed sdk._logs.LoggingHandler (clients/otel.py)
+opentelemetry-exporter-otlp-proto-http>=1.24,<1.46
 python-dotenv>=1.0.0
 fastapi>=0.111

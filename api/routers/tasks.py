@@ -1,4 +1,5 @@
 import os
+from datetime import date
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -67,6 +68,7 @@ class TaskDetail(BaseModel):
     subtasks: list[SubtaskSummary] = []
     story_points: int | None = None
     started_at: str | None = None
+    target_date: str | None = None  # "Target date" field: a soft date, never a deadline
     start_on: str | None = None
     dependencies: list[DependencySummary] = []
     dependents: list[DependencySummary] = []
@@ -87,6 +89,7 @@ class CreateTaskRequest(BaseModel):
     assignee: str | None = None  # "me", email, or GID — passed through to Asana
     parent: str | None = None  # task GID; when set, created as a subtask (no project/section)
     story_points: int | None = Field(default=None, ge=1)
+    target_date: date | None = None  # Ben's soft date; due_on is for hard external deadlines
 
 
 class CreatedTaskResponse(BaseModel):
@@ -116,6 +119,7 @@ class UpdateTaskRequest(BaseModel):
     assignee: str | None = None  # explicit null unassigns
     story_points: int | None = Field(default=None, ge=1)
     started_at: str | None = None  # explicit null clears
+    target_date: date | None = None  # explicit null clears
     add_dependencies: list[str] = []  # task GIDs this task is blocked by
     remove_dependencies: list[str] = []
 
@@ -276,6 +280,7 @@ def get_task(gid: str) -> TaskDetail:
         ],
         story_points=points,
         started_at=started.isoformat() if started else None,
+        target_date=(t.isoformat() if (t := cf.read_target(task)) else None),
         start_on=task.get("start_on"),
         dependencies=[
             DependencySummary(gid=d["gid"], name=d.get("name"), completed=bool(d.get("completed")))
@@ -293,6 +298,13 @@ def create_task(body: CreateTaskRequest) -> CreatedTaskResponse:
     title = _title(body.name, body.priority)  # validates priority before any Asana I/O
     _validate_repeat_tags(body.tags)
     with translate_asana_errors():
+        # Resolve the field before creating, so a missing one fails with no task made.
+        target_gid: str | None = None
+        if body.target_date is not None:
+            try:
+                target_gid = cf.field_gid(cf.TARGET_DATE)
+            except RuntimeError as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
         fields: dict = {
             "name": title,
             "html_notes": _render_content(body),
@@ -322,6 +334,10 @@ def create_task(body: CreateTaskRequest) -> CreatedTaskResponse:
 
         if body.story_points is not None:
             cf.set_story_points(created.gid, body.story_points)
+        if target_gid is not None:
+            asana.update_task(
+                created.gid, {"custom_fields": {target_gid: cf.date_value(body.target_date)}}
+            )
     task_index.refresh(created.gid)
     pubsub.publish_task_changed(created.gid, "api")
 
@@ -341,7 +357,11 @@ def patch_task(gid: str, body: UpdateTaskRequest) -> dict:
         # field fails cleanly instead of after the name/section/tag writes.
         field_gids: dict[str, str] = {}
         try:
-            for name, key in ((cf.STORY_POINTS, "story_points"), (cf.STARTED_AT, "started_at")):
+            for name, key in (
+                (cf.STORY_POINTS, "story_points"),
+                (cf.STARTED_AT, "started_at"),
+                (cf.TARGET_DATE, "target_date"),
+            ):
                 if key in body.model_fields_set:
                     field_gids[key] = cf.field_gid(name)
         except RuntimeError as exc:
@@ -380,8 +400,8 @@ def patch_task(gid: str, body: UpdateTaskRequest) -> dict:
                 target_gid,
                 resolve_section(target_gid, body.section) if body.section else None,
             )
-            for membership in memberships:
-                current_gid = (membership.get("project") or {}).get("gid")
+            for m in memberships:
+                current_gid = (m.get("project") or {}).get("gid")
                 if current_gid and current_gid != target_gid:
                     asana.remove_task_from_project(gid, current_gid)
         elif body.section:
@@ -414,6 +434,8 @@ def patch_task(gid: str, body: UpdateTaskRequest) -> dict:
             custom[field_gids["story_points"]] = body.story_points
         if "started_at" in field_gids:
             custom[field_gids["started_at"]] = cf.date_value(body.started_at)
+        if "target_date" in field_gids:
+            custom[field_gids["target_date"]] = cf.date_value(body.target_date)
         if custom:
             asana.update_task(gid, {"custom_fields": custom})
     task_index.refresh(gid)

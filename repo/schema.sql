@@ -217,6 +217,7 @@ CREATE TABLE IF NOT EXISTS task_stats (
 
 -- Strategy layer (docs/superpowers/specs/2026-10-09-strategy-layer-design.md)
 ALTER TABLE task_facts ADD COLUMN IF NOT EXISTS serves_estimated JSONB;        -- D5: NULL = never judged for write-back
+ALTER TABLE task_facts ADD COLUMN IF NOT EXISTS target_date DATE;              -- "Target date" custom field (hard-due-dates-only D1)
 ALTER TABLE task_enrichment ADD COLUMN IF NOT EXISTS strategy_hash TEXT;       -- D4
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS serves_estimated JSONB;             -- D14: gate-2 draft at creation
 ALTER TABLE suppressed_emails ADD COLUMN IF NOT EXISTS web_link TEXT;          -- D14: the restore link

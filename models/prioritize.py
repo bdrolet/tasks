@@ -40,6 +40,7 @@ class TaskFacts:
     serves_estimated: dict | None = (
         None  # the serves draft, once; NULL = never judged for write-back
     )
+    target_date: date | None = None  # "Target date" custom field: Ben's soft date
 
 
 @dataclass(frozen=True)

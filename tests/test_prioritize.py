@@ -1192,3 +1192,69 @@ def test_excluded_tag_buckets_task():
     by = s.by_gid()
     assert by["t"].bucket == "excluded:tag" and by["t"].rank is None
     assert [t.gid for t in s.next()] == ["w"]
+
+
+def test_hard_date_moved_to_soft_override_leaves_must_do_logic():
+    # Hard-due-dates-only spec: a self-set target is cleared from due_on and
+    # stored as the due_date_inferred override. The same past date, held both
+    # ways, must rank as a soft date in one and a hard must-do in the other.
+    past = TODAY - timedelta(days=28)
+    soft = facts("s", points=8)
+    hard = facts("h", points=8, due_on=past)
+    by = run(
+        [soft, hard],
+        {"s": enr(due_date_inferred=None, due_date_inferred_confidence="low")},
+        {"s": Overrides(fields={"due_date_inferred": past.isoformat()})},
+    ).by_gid()
+    s = by["s"].components
+    assert s["due_source"] == "inferred" and s["soft"] is True
+    assert s["effective_due"] == past.isoformat()
+    assert s["U"] == pytest.approx(CFG.soft_cap_inferred)
+    assert by["s"].overcommitted is False
+    assert by["h"].components["due_source"] == "hard" and by["h"].overcommitted
+
+
+def test_soft_override_outranks_a_low_confidence_inference():
+    # An override date is Ben's own, so it counts at high confidence even when
+    # the model's inference for the same task is low and would be ignored.
+    a = facts("a", points=1)
+    target = TODAY + timedelta(days=6)
+    o = Overrides(fields={"due_date_inferred": target.isoformat()})
+    e = enr(due_date_inferred=TODAY + timedelta(days=1), due_date_inferred_confidence="low")
+    c = run([a], {"a": e}, {"a": o}).by_gid()["a"].components
+    assert c["effective_due"] == target.isoformat() and c["due_source"] == "inferred"
+
+
+def test_target_date_is_a_soft_date_ahead_of_any_inference():
+    target = TODAY + timedelta(days=6)
+    a = facts("a", points=1, target_date=target)
+    e = enr(due_date_inferred=TODAY + timedelta(days=1), due_date_inferred_confidence="high")
+    o = Overrides(fields={"due_date_inferred": (TODAY + timedelta(days=2)).isoformat()})
+    c = run([a], {"a": e}, {"a": o}).by_gid()["a"].components
+    assert c["effective_due"] == target.isoformat()
+    assert c["due_source"] == "target" and c["soft"] is True
+
+
+def test_hard_due_beats_the_target_date():
+    a = facts("a", points=1, due_on=TODAY + timedelta(days=9), target_date=TODAY)
+    c = run([a]).by_gid()["a"].components
+    assert (
+        c["due_source"] == "hard" and c["effective_due"] == (TODAY + timedelta(days=9)).isoformat()
+    )
+
+
+def test_past_target_is_capped_never_overcommitted_and_goes_stale():
+    past = TODAY - timedelta(days=28)
+    soft = facts("s", points=8, target_date=past)
+    hard = facts("h", points=8, due_on=past)
+    by = run([soft, hard]).by_gid()
+    assert by["s"].components["U"] == pytest.approx(CFG.soft_cap_inferred)
+    assert by["s"].overcommitted is False and by["h"].overcommitted
+    assert by["s"].stale and by["s"].stale_reason == "soft_due_passed"
+
+
+def test_subtask_does_not_inherit_the_parents_target_date():
+    parent = facts("p", points=1, target_date=TODAY + timedelta(days=3))
+    child = facts("c", points=1, parent_gid="p")
+    c = run([parent, child]).by_gid()["c"].components
+    assert c["due_source"] != "target"

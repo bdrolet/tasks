@@ -160,6 +160,7 @@ def facts_from(
         start_on=_day(task.get("start_on")),
         started_at=started,
         story_points=points,
+        target_date=cf.read_target(task),
         points_estimated=None,  # DB-owned; repo.upsert_facts never overwrites it
         completed=bool(task.get("completed")),
         completed_at=_ts(task.get("completed_at")),

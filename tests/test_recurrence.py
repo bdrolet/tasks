@@ -141,6 +141,12 @@ class FakeCreated:
         self.permalink_url = permalink_url
 
 
+@pytest.fixture(autouse=True)
+def _no_target_writes(monkeypatch):
+    """No test here may reach the real custom-field API; asana_stub records instead."""
+    monkeypatch.setattr(recurrence.custom_fields, "set_target_date", lambda gid, day: None)
+
+
 @pytest.fixture
 def asana_stub(monkeypatch):
     """Records every Asana write the successor path makes."""
@@ -150,7 +156,13 @@ def asana_stub(monkeypatch):
         "removed_tags": [],
         "stories": [],
         "refreshed": [],
+        "targets": [],
     }
+    monkeypatch.setattr(
+        recurrence.custom_fields,
+        "set_target_date",
+        lambda gid, day: calls["targets"].append((gid, day)),
+    )
     monkeypatch.setattr(asana, "ASANA_PROJECT_ID", "proj-1")
     monkeypatch.setattr(asana, "find_task_by_external", lambda ext: None)
     monkeypatch.setattr(
@@ -193,9 +205,12 @@ def _detail(**over):
 
 
 def test_spawn_next_creates_a_dated_copy(asana_stub, monkeypatch):
+    # A due:hard series: the cadence is imposed from outside, so the successor
+    # keeps a hard due_on (hard-due-dates-only spec, D2).
     monkeypatch.setenv("ASANA_SECTION_DONE_GID", "sec-done")
+    detail = _detail(tags=[*_detail()["tags"], {"gid": "t-hard", "name": "due:hard"}])
     new_gid = recurrence.spawn_next(
-        _task(), _detail(), {"gid": "sec-review", "name": "Review"}, ("t2", relativedelta(months=3))
+        _task(), detail, {"gid": "sec-review", "name": "Review"}, ("t2", relativedelta(months=3))
     )
 
     assert new_gid == "new-1"
@@ -207,7 +222,8 @@ def test_spawn_next_creates_a_dated_copy(asana_stub, monkeypatch):
     assert fields["projects"] == ["proj-1"]
     assert fields["assignee"] == "u-1"
     # The repeat tag rides along, so the successor inherits the rule.
-    assert set(fields["tags"]) == {"t-home", "t2"}
+    assert set(fields["tags"]) == {"t-home", "t2", "t-hard"}
+    assert asana_stub["targets"] == []
 
 
 def test_spawn_next_places_the_successor_in_the_previous_section(asana_stub, monkeypatch):
@@ -357,3 +373,27 @@ def test_follow_ups_target_the_task_not_one_of_its_projects(monkeypatch):
 
     assert removed == [("task-old", "tag1")]
     assert story_targets == ["task-old"]
+
+
+def test_spawn_next_gives_a_self_set_cadence_a_target_date_not_a_due_date(asana_stub):
+    new_gid = recurrence.spawn_next(
+        _task(), _detail(), {"gid": "sec-review", "name": "Review"}, ("t2", relativedelta(months=3))
+    )
+    assert new_gid == "new-1"
+    assert "due_on" not in asana_stub["created"][0]
+    assert asana_stub["targets"] == [("new-1", date(2026, 12, 3))]
+
+
+def test_a_failed_target_write_does_not_lose_the_successor(asana_stub, monkeypatch, caplog):
+    def boom(gid, day):
+        raise RuntimeError(
+            "custom field 'Target date' missing — run scripts/setup_custom_fields.py"
+        )
+
+    monkeypatch.setattr(recurrence.custom_fields, "set_target_date", boom)
+    new_gid = recurrence.spawn_next(
+        _task(), _detail(), {"gid": "sec-review", "name": "Review"}, ("t2", relativedelta(months=3))
+    )
+    assert new_gid == "new-1"
+    assert asana_stub["removed_tags"] == [("old-1", "t2")]
+    assert "setup_custom_fields" in caplog.text
