@@ -46,9 +46,7 @@ Reuse existing sections and tags rather than inventing near-duplicates.
 
 Show the user before any write: the container choice (names), the full task tree
 (names, priorities, due dates, key points) with subtasks nested — mark each
-date **hard** (an external deadline, goes in `due_on`) or **soft** (a target,
-written after creation as `PUT /tasks/{gid}/overrides {"due_date_inferred": ...}`,
-never `due_on`) — and **dedup
+date **hard** (an external deadline, goes in `due_on`) or **soft** (a target, goes in `target_date`, never `due_on`) — and **dedup
 flags** — for each likely duplicate, name the existing task and ask whether to
 skip. Never auto-skip. Wait for explicit approval; revise if asked.
 

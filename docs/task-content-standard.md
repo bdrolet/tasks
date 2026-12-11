@@ -11,7 +11,8 @@ the description holds prose in a fixed order.
 | Priority (P0–P3) | Title prefix `[P1] …` — see **Title** below |
 | Category (urgent/respond/review) | Section |
 | Topic | Tags (kebab-case: `finance`, `passport-renewal`) |
-| Due date | `due_on` (or `due_at` only when time-of-day matters) |
+| Due date | `due_on` (or `due_at` only when time-of-day matters), hard external deadlines only |
+| Target date | "Target date" custom field (`target_date`), a date Ben aims for |
 | Assignee | Native assignee |
 | Origin / provenance | Description **footer** (`Source: …`) |
 | Substance (summary, links, next action) | Description template |
@@ -62,8 +63,8 @@ resets its footer to `Source: Created manually`.
   recurrence rather than naming a topic — see CLAUDE.md's "Recurring tasks".
 - **Due dates** — a hard external deadline only (a filing or court date, a
   vendor or agency cutoff, an expiry, a scheduled event); never fabricate one.
-  A date Ben aims for is a soft date, held by the prioritizer as the
-  `due_date_inferred` override, not in `due_on`. See
+  A date Ben aims for goes in the "Target date" custom field (`target_date`),
+  not in `due_on`. See
   `docs/superpowers/specs/2026-12-07-hard-due-dates-only-design.md`.
 - **Comments** — terse, single-purpose status updates ("waiting on Alice"), not
   a restatement of the description.

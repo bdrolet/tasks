@@ -85,8 +85,8 @@ search the ranking response for it; if two match, ask by listing both.
 - "unpin X" → `{"pinned_rank": null}`.
 - "snooze X till <date> / not this week" → `{"snooze_until": "YYYY-MM-DD"}` (resolve the date; never guess).
 - "push X to <date> / reschedule X / aim X for Friday / get to X next week" on a
-  task with **no hard external deadline** → the soft date,
-  `PUT /tasks/{gid}/overrides {"due_date_inferred": "YYYY-MM-DD"}` (null clears).
+  task with **no hard external deadline** → its target date,
+  `PATCH /tasks/{gid} {"target_date": "YYYY-MM-DD"}` (null clears).
   Never write `due_on` for this: `due_on` is reserved for dates imposed from
   outside (a filing date, a vendor cutoff, an expiry), and a self-set one turns
   into a false must-do and a permanent "overdue". If X *has* a hard `due_on` and

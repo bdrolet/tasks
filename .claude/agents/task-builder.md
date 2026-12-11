@@ -93,10 +93,9 @@ Against the standard you read in step 1:
   event), from the request or from something you found. Ask "does missing this date
   cost anything beyond Ben's own plan?" If not, it is not a due date. Never fabricate
   one, and never invent a deadline to create urgency.
-- **Soft target date**: a date Ben *aims* for ("get to it next week", "by Friday",
-  a cadence tick) with no outside consequence. Do **not** put it in `due_on`. Create
-  the task without one, then store the target as the prioritizer's soft date (step 5).
-  Report it as `due <date>~`.
+- **`target_date`**: a date Ben *aims* for ("get to it next week", "by Friday",
+  a cadence tick) with no outside consequence. It goes in `target_date` (the Asana
+  "Target date" field), **never** `due_on`. Report it as `target <date>`.
 - **`tags`** — reuse the existing vocabulary; fetch it first and only coin a new
   kebab-case topic tag when nothing fits:
   `curl -s "$BASE/tags" -H "Authorization: Bearer $TOKEN"`
@@ -143,7 +142,8 @@ unsure of it, it belongs in the open-questions comment instead.
 ```bash
 curl -s -XPOST "$BASE/tasks" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"name":"...","priority":"P1","context":"...","key_points":["..."],
-       "links":[["https://...","label"]],"due_on":"YYYY-MM-DD","tags":["..."],
+       "links":[["https://...","label"]],"due_on":"YYYY-MM-DD","target_date":"YYYY-MM-DD",
+       "tags":["..."],
        "project":"...","section":"..."}'
 # -> {"task_gid":"...","permalink_url":"..."}
 ```
@@ -151,15 +151,9 @@ curl -s -XPOST "$BASE/tasks" -H "Authorization: Bearer $TOKEN" -H "Content-Type:
 A 400 on an unknown `project`/`section` returns the valid names — retry once with one of
 them. Any other non-2xx: stop and report the error verbatim. Do not retry blindly.
 
-If the request carried a soft target date, write it to the new task now:
-
-```bash
-curl -s -XPUT "$BASE/tasks/<task_gid>/overrides" -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" -d '{"due_date_inferred": "YYYY-MM-DD"}'
-```
-
-If that write fails, the task still exists. Report the failure and the intended date, and
-do not fall back to `due_on`.
+A 503 naming `setup_custom_fields.py` means the "Target date" field is not set up yet. No
+task was made. Retry without `target_date`, then report the intended date. Never fall back
+to `due_on`.
 
 ## 6. Comment
 
@@ -182,7 +176,7 @@ Your final message is the report. Keep it short — the task holds the detail.
 **Created:**
 ```
 CREATED — <permalink_url>
-[P1] <title>   ·  due <date, date~ if soft, or "none">  ·  tags: <tags>  ·  <project>/<section>
+[P1] <title>   ·  due <date or "none">  ·  target <date or "none">  ·  tags: <tags>  ·  <project>/<section>
 Researched: <one line, or "nothing needed — request was complete">
 Open questions: <one line, or "none">
 ```

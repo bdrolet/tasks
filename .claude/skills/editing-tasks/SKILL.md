@@ -47,13 +47,16 @@ Optional fields: `priority` (`P0`–`P3` — prefixes the title), `context`
 (lead prose), `key_points` (list), `links` (list of `[url, label]`),
 `action_items` (list of `[label, url]`), `project` (name or GID — defaults to
 the configured tasks project), `section` (name or GID), `due_at` (ISO datetime,
-instead of `due_on`), `tags` (kebab-case topic names — created if missing),
+instead of `due_on`), `target_date` (a soft target, never a deadline; see below), `tags` (kebab-case topic names — created if missing),
 `assignee` (`"me"`, an email, or a GID). There is no free-form `description` —
 the API renders the description from these fields so every task looks the same.
 
 **Recurring tasks.** A `repeat:<count><unit>` tag (`repeat:10d`, `repeat:2w`,
 `repeat:3mo`, `repeat:1y`) makes the task come back: completing it creates the
-next occurrence, due that interval after the completion date. Pass it in
+next occurrence, with a **target date** that interval after the completion date.
+Add a `due:hard` tag too when the cadence is imposed from outside (a biweekly
+certification, a statutory filing): then the successor gets a hard `due_on`
+instead. Pass it in
 `tags` / `add_tags` like any other tag; remove it to stop the series. A
 malformed rule is rejected with a 400 — bare `m` is not accepted, use `mo`.
 It only works on tasks in the default project — the completion webhook isn't
@@ -103,19 +106,19 @@ Unknown section/project names return 400 with the valid names — retry with one
 
 **Due dates are hard deadlines only.** `due_on` holds a date imposed from
 outside the task: a filing or court date, a vendor or agency cutoff, an expiry,
-a scheduled event. A date Ben only *aims* for is a soft date and lives in the
-prioritizer, not Asana:
+a scheduled event. A date Ben only *aims* for is a **target date**, in the
+Asana "Target date" field:
 
 ```bash
-curl -s -XPUT "$BASE/tasks/<gid>/overrides" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"due_date_inferred": "2026-08-15"}'       # set or move a soft date (null clears)
+curl -s -XPATCH "$BASE/tasks/<gid>" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"target_date": "2026-08-15"}'             # set or move a target (null clears)
 ```
 
 So "push the date", "reschedule" or "get to it next week" on a task with no
-external deadline writes the soft date (or a `snooze_until`, if Ben means "not
-before"). It does not write `due_on`. When you clear a self-set `due_on`, keep
-the old date as the soft date unless Ben says to drop it, and leave a comment
-saying what moved where. Never restore a `due_on` Ben cleared. Design:
+external deadline writes `target_date` (or the prioritizer's `snooze_until`, if
+Ben means "not before"). It does not write `due_on`. When you clear a self-set
+`due_on`, move the old date to `target_date` in the same PATCH unless Ben says
+to drop it, and leave a comment saying what moved where. Never restore a `due_on` Ben cleared. Design:
 `docs/superpowers/specs/2026-12-07-hard-due-dates-only-design.md`.
 
 **To re-prioritize, send `name` and `priority` together** (priority alone is rejected). Any content field rewrite rewrites the description.

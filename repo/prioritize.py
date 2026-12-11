@@ -12,7 +12,7 @@ _FACT_COLS = (
     "task_gid, project_gid, project_name, parent_gid, name, permalink_url, priority, due_on, "
     "due_at, start_on, started_at, story_points, points_estimated, completed, completed_at, "
     "created_at, modified_at, tags, dependencies, dependents, num_open_subtasks, content_hash, "
-    "serves_estimated"
+    "serves_estimated, target_date"
 )
 
 
@@ -35,7 +35,7 @@ def upsert_facts(conn: Any, f: TaskFacts) -> None:
     conn.execute(
         f"""
         INSERT INTO task_facts ({_FACT_COLS}, fetched_at)
-        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s, now())
         ON CONFLICT (task_gid) DO UPDATE SET
             project_gid = EXCLUDED.project_gid, project_name = EXCLUDED.project_name,
             parent_gid = EXCLUDED.parent_gid, name = EXCLUDED.name,
@@ -46,7 +46,8 @@ def upsert_facts(conn: Any, f: TaskFacts) -> None:
             created_at = EXCLUDED.created_at, modified_at = EXCLUDED.modified_at,
             tags = EXCLUDED.tags, dependencies = EXCLUDED.dependencies,
             dependents = EXCLUDED.dependents, num_open_subtasks = EXCLUDED.num_open_subtasks,
-            content_hash = EXCLUDED.content_hash, fetched_at = now()
+            content_hash = EXCLUDED.content_hash, target_date = EXCLUDED.target_date,
+            fetched_at = now()
         """,
         (
             f.gid,
@@ -72,6 +73,7 @@ def upsert_facts(conn: Any, f: TaskFacts) -> None:
             f.num_open_subtasks,
             f.content_hash,
             json.dumps(f.serves_estimated) if f.serves_estimated is not None else None,
+            f.target_date,
         ),
     )
     # points_estimated is deliberately NOT in the UPDATE SET: only claim_estimate writes it.
@@ -103,6 +105,7 @@ def _row_to_facts(r: dict) -> TaskFacts:
         num_open_subtasks=int(r["num_open_subtasks"] or 0),
         content_hash=r["content_hash"],
         serves_estimated=_as_json(r["serves_estimated"], None),
+        target_date=_as_date(r.get("target_date")),
     )
 
 

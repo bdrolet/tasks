@@ -1,6 +1,7 @@
 # Due dates are hard deadlines only
 
-**Status:** decided 2026-12-07 (rule in effect; one code follow-up open, see Open questions)
+**Status:** decided 2026-12-07; revised 2026-12-11. The soft date moves to an Asana "Target date"
+custom field (D1 below), and recurrence is settled (D2).
 **Related:** `services/prioritize.py` (`_due` source resolution), `services/recurrence.py`,
 `services/deadline.py`, `.claude/agents/task-builder.md`, the `no-invented-due-dates`
 working memory, `2026-10-08-hard-deadlines-over-inferred-waits-design.md`.
@@ -12,8 +13,9 @@ filing date, a vendor or agency cutoff, an expiry, a scheduled event. If missing
 costs nothing beyond Ben's own plan, it is not a due date.
 
 A date Ben *aims* for (a target, a cadence tick, a "get to this by") is a **soft date**. It
-lives in the prioritizer, as the `due_date_inferred` override on `task_overrides`
-(`PUT /tasks/{gid}/overrides`), and not in Asana.
+lives in the Asana **"Target date"** custom field (`target_date` on `POST`/`PATCH /tasks`), never
+in `due_on`. (Until 2026-12-11 it lived in the prioritizer override `due_date_inferred`; see
+the revision below.)
 
 ## Why (from the 2026-12-07 cleanup)
 
@@ -70,9 +72,56 @@ Rejected:
   priority and age alone.
 - **A new Asana "Target date" custom field.** Visible in Asana, but it needs API and
   prioritizer work, and it holds the same information the override already does.
+  *(Adopted on review, 2026-12-11. See "Revision 2026-12-11" below.)*
 
 Trade-off accepted: the soft date is invisible in Asana and visible only in prioritizer
 output (`GET /ranking`, `/next`, the printed listing, shown as `due YYYY-MM-DD~`).
+
+## Revision 2026-12-11: target date as an Asana custom field
+
+The mechanism above put Ben's target in `due_date_inferred`, the same slot the enrichment
+model fills with a date it guesses from the text. Only a special case (an override counts
+at `high` confidence) kept Ben's intent apart from a model guess. On review Ben chose a
+dedicated field instead, and the custom-field option rejected above became the cheaper one
+once recurrence was weighed: the recurrence handler already creates the successor in Asana,
+so it can set an Asana field, while writing `task_overrides` from the webhook CF would give
+that CF a table only tasks-api writes. Asana stays the source of truth (CLAUDE.md treats the
+DB as best-effort), and the date is visible in Asana, which closes old open question 3.
+
+### D1: a "Target date" date custom field
+
+- A third field beside the prioritizer's "Story points" and "Started at"
+  (`services/custom_fields.py`, created and attached to every managed project by
+  `scripts/setup_custom_fields.py`). A subtask with no project shows its parent project's
+  fields (checked against the live workspace on 2026-12-11), so subtasks can carry it too.
+- tasks-api: `target_date` on `POST /tasks` (set right after creation, like
+  `story_points`), on `PATCH /tasks/{gid}` (`null` clears) and on `GET /tasks/{gid}`.
+- Prioritizer: gathered into `task_facts.target_date`. Effective-due resolution becomes
+  own hard `due_on` → nearest ancestor's hard `due_on` → **own target date**
+  (`due_source = "target"`) → model or override inference → horizon. A target is soft:
+  urgency capped at `soft_cap_inferred`, never a must-do, never overcommitted, never in
+  `stale_dates`; a passed target marks the task stale `soft_due_passed`, as a passed
+  inference does. A subtask does not inherit its parent's target. A parent's target is
+  only Ben's plan for the parent.
+- `due_date_inferred` stays what it was before this spec: the model's inference, which a
+  manual override can still correct. Agents no longer write it for Ben's targets.
+
+### D2: recurrence writes a target date unless the series is marked hard
+
+A `repeat:` successor's next date (`completion + interval`) goes to its **Target date** and
+`due_on` stays empty, because every routine cleared in the cleanup is a self-set cadence. A
+series whose cadence really is imposed from outside (e.g. a biweekly UI certification)
+carries a **`due:hard`** tag, and its successor gets `due_on` as before. The marker lives
+in a tag like the rule itself, so it travels with the series and is visible in Asana. The
+target-date write happens after creation and is best-effort: a project without the field
+attached loses the date (logged, naming `setup_custom_fields.py`), never the successor.
+
+### D3: migration
+
+`scripts/migrate_target_dates.py` copies every `due_date_inferred` override in
+`task_overrides` onto the task's Target date, then clears the override. It is a dry run by
+default; `--apply` writes. It runs once, after `setup_custom_fields.py` has attached the field.
+Series that should stay hard need their `due:hard` tag before their next completion.
 
 ## Applied 2026-12-07
 
@@ -130,23 +179,14 @@ Special cases:
   deadline stated in the email, and only for P0/P1. No change.
 - **task-builder agent / creating-tasks.** Already says "`due_on` only when a real date is
   known … never invent a deadline to create urgency." Tighten the wording to name *external*
-  deadlines specifically. A target date Ben dictates ("get to it next week") goes to the
-  soft override after creation, not to `due_on`.
+  deadlines specifically. A target date Ben dictates ("get to it next week") goes to
+  `target_date`, not to `due_on`.
 - **task-next / editing-tasks.** "Push the date", "reschedule" or "snooze" on a task with
-  no external deadline should write a soft date or a snooze, not `due_on`.
+  no external deadline should write `target_date` or a snooze, not `due_on`.
 
 ## Open questions
 
-1. **Recurring successors re-create hard dates.** `services/recurrence.py` sets the
-   successor's `due_on = completion + interval`. Every routine whose date was cleared
-   (kwy, o1q, wvf, n7u, 0gb, pwl, gal, ecd) gets a hard date back on its next completion,
-   which recreates the problem. Proposed: write the successor's next date as a soft
-   override (`due_date_inferred` on the new gid) and leave `due_on` unset, unless the
-   predecessor had a hard date *and* a marker that says the cadence is external (e.g.
-   biweekly UI certification). This needs a code change in `handlers/task_complete.py` /
-   `services/recurrence.py` and a decision on that marker. **Needs Ben.**
+1. ~~Recurring successors re-create hard dates.~~ Settled 2026-12-11 by D2.
 2. **e2g / e0u.** Keep them as hard dates because Ben asked for dates, or convert them to
-   soft dates under this rule? Default: leave them as set until Ben says otherwise.
-3. **Soft dates are invisible in Asana.** If that becomes a problem, revisit the custom
-   field option above. The override already holds the data, so a later sync would be
-   mechanical.
+   target dates under this rule? Default: leave them as set until Ben says otherwise.
+3. ~~Soft dates are invisible in Asana.~~ Settled 2026-12-11 by D1.

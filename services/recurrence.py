@@ -1,11 +1,14 @@
 """Completion-anchored task recurrence.
 
 The rule lives in an Asana tag: `repeat:3mo` means "when this task is
-completed, create the next occurrence due three months after the completion
-date". Asana is the source of truth — there is no DB row, so a Postgres
+completed, create the next occurrence three months after the completion
+date". That next date is a soft Target date unless the series also carries
+`due:hard` (its cadence is imposed from outside), in which case it is the
+successor's `due_on` (hard-due-dates-only spec, D2). Asana is the source of truth — there is no DB row, so a Postgres
 outage cannot silently end a chain.
 
-Design: docs/superpowers/specs/2026-09-03-recurring-tasks-design.md
+Design: docs/superpowers/specs/2026-09-03-recurring-tasks-design.md,
+docs/superpowers/specs/2026-12-07-hard-due-dates-only-design.md
 """
 
 import logging
@@ -17,7 +20,7 @@ from dateutil.relativedelta import relativedelta
 
 import clients.asana as asana
 import clients.otel as otel
-from services import sections, task_index
+from services import custom_fields, sections, task_index
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +60,7 @@ LOCAL_TZ = ZoneInfo("America/New_York")
 # a webhook redelivery or an uncomplete/recomplete must not create a second
 # occurrence even while the database is unreachable.
 EXTERNAL_PREFIX = "recur:"
+HARD_TAG = "due:hard"  # the series's cadence is external: successors get a hard due_on
 
 
 def parse(tag_name: str) -> relativedelta | None:
@@ -140,16 +144,20 @@ def spawn_next(
         logger.info("Recurrence for %s already created as %s — skipping", gid, existing)
         return None
 
+    next_date = next_due(task.get("completed_at"), interval)
     fields: dict = {
         "name": detail.get("name") or task.get("name") or "",
         "html_notes": detail.get("html_notes") or "<body></body>",
-        "due_on": next_due(task.get("completed_at"), interval).isoformat(),
         "external": {"gid": external},
     }
     # get_task_detail can 404 (delete race) and hand back {}; get_task's tags
     # (already on `task`) are the fallback so the successor still carries the
     # repeat tag instead of silently dropping it and dead-ending the series.
-    tag_gids = [t["gid"] for t in (detail.get("tags") or task.get("tags") or []) if t.get("gid")]
+    tags = detail.get("tags") or task.get("tags") or []
+    hard = any((t.get("name") or "").casefold() == HARD_TAG for t in tags)
+    if hard:
+        fields["due_on"] = next_date.isoformat()
+    tag_gids = [t["gid"] for t in tags if t.get("gid")]
     if tag_gids:
         fields["tags"] = tag_gids
     assignee_gid = (detail.get("assignee") or {}).get("gid")
@@ -177,7 +185,22 @@ def spawn_next(
 
     created = asana.create_task_from_fields(fields)
     otel.recurrences.add(1)
-    logger.info("Recurring task %s → %s due %s", gid, created.gid, fields["due_on"])
+    logger.info(
+        "Recurring task %s → %s %s %s",
+        gid,
+        created.gid,
+        "due" if hard else "target",
+        next_date.isoformat(),
+    )
+    if not hard:
+        # After creation and best-effort: a project without the field attached
+        # loses the date, never the successor.
+        _try(
+            "set the target date (run scripts/setup_custom_fields.py if the field is missing)",
+            custom_fields.set_target_date,
+            created.gid,
+            next_date,
+        )
 
     # The successor belongs where the last occurrence lived. If that was Done
     # (dragged there by hand), leave it unsectioned rather than filing a chore

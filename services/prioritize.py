@@ -209,7 +209,8 @@ def _effective_due(
 ) -> tuple[date | None, str, str | None]:
     """(date, source, from): hard due_on; else the nearest ancestor's hard
     due_on, still "hard" (D16 — the parent's deadline binds the work under
-    it); else a medium/high-confidence inferred date; else the horizon
+    it); else the task's own "Target date" field, soft and never inherited
+    (hard-due-dates-only spec D1); else a medium/high-confidence inferred date; else the horizon
     created_at + horizon[priority]; else none. `from` names the ancestor
     whose date was taken, else None."""
     if facts.due_on:
@@ -217,6 +218,8 @@ def _effective_due(
     for gid, st in ancestors:
         if st.due_on:
             return st.due_on, "hard", gid
+    if facts.target_date:
+        return facts.target_date, "target", None
     if eff.due_date_inferred and eff.due_date_inferred_confidence in ("medium", "high"):
         return eff.due_date_inferred, "inferred", None
     horizon = config.horizon_days.get(facts.priority or config.default_priority)
@@ -534,6 +537,7 @@ def score_set(
         cursor += c["effort_days"]
 
     caps = {
+        "target": config.soft_cap_inferred,
         "inferred": config.soft_cap_inferred,
         "horizon": config.soft_cap_horizon,
         "goal_horizon": config.soft_cap_horizon,
@@ -581,7 +585,7 @@ def score_set(
                 t.stale, t.stale_reason = True, "aged"
             elif deferred >= config.deferred_limit:
                 t.stale, t.stale_reason = True, "deferred"
-            elif source == "inferred" and due is not None and due < today:
+            elif source in ("target", "inferred") and due is not None and due < today:
                 t.stale, t.stale_reason = True, "soft_due_passed"
 
     # Positions: the next list with pins at their pinned_rank (the same

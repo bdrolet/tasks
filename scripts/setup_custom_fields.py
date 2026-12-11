@@ -30,7 +30,8 @@ def main() -> None:
     existing = {f["name"] for f in asana.list_custom_fields()}
     print(f"existing fields: {sorted(existing) or '—'}")
     print(
-        f"would ensure {cf.STORY_POINTS!r} (number) and {cf.STARTED_AT!r} (date) on {len(projects)} project(s)"
+        f"would ensure {cf.STORY_POINTS!r} (number), {cf.STARTED_AT!r} (date) and "
+        f"{cf.TARGET_DATE!r} (date) on {len(projects)} project(s)"
     )
     if args.dry_run:
         return

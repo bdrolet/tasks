@@ -72,14 +72,14 @@ def test_ensure_creates_missing_and_attaches(monkeypatch):
     monkeypatch.setattr(asana, "create_custom_field", create)
     monkeypatch.setattr(asana, "add_custom_field_to_project", lambda p, f: attached.append((p, f)))
     out = cf.ensure(["p-a", "p-b"])
-    assert created == [("Story points", "number", 0), ("Started at", "date", None)]
-    assert set(attached) == {
-        ("p-a", "cf-Story points"),
-        ("p-a", "cf-Started at"),
-        ("p-b", "cf-Story points"),
-        ("p-b", "cf-Started at"),
-    }
-    assert out == {"Story points": "cf-Story points", "Started at": "cf-Started at"}
+    names = ["Story points", "Started at", "Target date"]
+    assert created == [
+        ("Story points", "number", 0),
+        ("Started at", "date", None),
+        ("Target date", "date", None),
+    ]
+    assert set(attached) == {(p, f"cf-{n}") for p in ("p-a", "p-b") for n in names}
+    assert out == {n: f"cf-{n}" for n in names}
 
 
 def test_field_gid_refreshes_on_miss_then_raises(monkeypatch):
@@ -92,3 +92,24 @@ def test_field_gid_refreshes_on_miss_then_raises(monkeypatch):
     cf.gids(refresh=True)
     with pytest.raises(RuntimeError, match="setup_custom_fields"):
         cf.field_gid("Story points")
+
+
+def test_target_date_reads_and_writes(monkeypatch):
+    monkeypatch.setattr(
+        asana,
+        "list_custom_fields",
+        lambda: [*FIELDS, {"gid": "cf-target", "name": "Target date", "resource_subtype": "date"}],
+    )
+    cf.gids(refresh=True)
+    task = {"custom_fields": [{"name": "Target date", "date_value": {"date": "2026-12-18"}}]}
+    assert cf.read_target(task) == date(2026, 12, 18)
+    assert cf.read_target({"custom_fields": [{"name": "Target date", "date_value": None}]}) is None
+    assert cf.read_target({}) is None
+    sent = []
+    monkeypatch.setattr(asana, "update_task", lambda gid, fields: sent.append((gid, fields)))
+    cf.set_target_date("t1", date(2026, 12, 18))
+    cf.set_target_date("t1", None)
+    assert sent == [
+        ("t1", {"custom_fields": {"cf-target": {"date": "2026-12-18"}}}),
+        ("t1", {"custom_fields": {"cf-target": None}}),
+    ]

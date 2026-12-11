@@ -220,6 +220,13 @@ def test_facts_from_maps_fields_and_comments():
         {"text": "sent it", "created_by": "Ben", "created_at": "2026-09-19T00:00:00Z"}
     ]
     assert facts.content_hash == en.content_hash(TASK["name"], TASK["notes"], comments)
+    assert facts.target_date is None
+
+
+def test_facts_from_reads_the_target_date():
+    task = dict(TASK, custom_fields=[{"name": "Target date", "date_value": {"date": "2026-12-18"}}])
+    facts, _ = h.facts_from(task, STORIES)
+    assert facts.target_date == date(2026, 12, 18)
 
 
 def test_task_changed_gathers_enriches_writes_back_and_rescores(db, asana_fake, model):

@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from datetime import date, datetime, timezone
 
 from models.prioritize import ScoredSet, ScoredTask, TaskFacts
@@ -62,6 +63,15 @@ def test_upsert_facts_writes_every_column():
     assert "INSERT INTO task_facts" in q and "ON CONFLICT (task_gid) DO UPDATE" in q
     assert params[0] == "t1" and '["a"]' in params and '["d"]' in params
     assert "points_estimated = EXCLUDED" not in q  # D6: only claim_estimate writes it
+    assert "target_date = EXCLUDED.target_date" in q
+
+
+def test_upsert_facts_carries_the_target_date():
+    conn = FakeConn()
+    repo.upsert_facts(conn, replace(F, target_date=date(2026, 12, 18)))
+    q, params = conn.executed[0]
+    cols = [c.strip() for c in q.split("(", 1)[1].split(")", 1)[0].split(",")]
+    assert params[cols.index("target_date")] == date(2026, 12, 18)
 
 
 def test_lock_rescore_takes_the_advisory_xact_lock():
@@ -96,9 +106,11 @@ def test_row_to_facts_roundtrip():
         "serves_estimated": None,
         "num_open_subtasks": 0,
         "content_hash": "h",
+        "target_date": "2026-12-18",
     }
     f = repo._row_to_facts(row)
     assert f.tags == ("a",) and f.dependencies == ("d",) and f.points_estimated == 3
+    assert f.target_date == date(2026, 12, 18)
 
 
 def test_list_open_gids_queries_uncompleted_facts():
@@ -323,9 +335,10 @@ def test_serves_estimated_is_inserted_but_never_updated_by_upsert_facts():
     assert "serves_estimated" in q.split("ON CONFLICT")[0]
     assert "serves_estimated = EXCLUDED" not in q  # only claim_serves writes it
     assert q.split("VALUES")[1].split("now()")[0].count("%s") == len(p)
-    assert p[-1] is None
+    at = [c.strip() for c in repo._FACT_COLS.split(",")].index("serves_estimated")
+    assert p[at] is None
     repo.upsert_facts(conn, replace(F, serves_estimated={"role": "path"}))
-    assert '"role": "path"' in conn.executed[1][1][-1]
+    assert '"role": "path"' in conn.executed[1][1][at]
 
 
 def test_row_to_facts_reads_serves_estimated():
