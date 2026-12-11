@@ -1192,3 +1192,34 @@ def test_excluded_tag_buckets_task():
     by = s.by_gid()
     assert by["t"].bucket == "excluded:tag" and by["t"].rank is None
     assert [t.gid for t in s.next()] == ["w"]
+
+
+def test_hard_date_moved_to_soft_override_leaves_must_do_logic():
+    # Hard-due-dates-only spec: a self-set target is cleared from due_on and
+    # stored as the due_date_inferred override. The same past date, held both
+    # ways, must rank as a soft date in one and a hard must-do in the other.
+    past = TODAY - timedelta(days=28)
+    soft = facts("s", points=8)
+    hard = facts("h", points=8, due_on=past)
+    by = run(
+        [soft, hard],
+        {"s": enr(due_date_inferred=None, due_date_inferred_confidence="low")},
+        {"s": Overrides(fields={"due_date_inferred": past.isoformat()})},
+    ).by_gid()
+    s = by["s"].components
+    assert s["due_source"] == "inferred" and s["soft"] is True
+    assert s["effective_due"] == past.isoformat()
+    assert s["U"] == pytest.approx(CFG.soft_cap_inferred)
+    assert by["s"].overcommitted is False
+    assert by["h"].components["due_source"] == "hard" and by["h"].overcommitted
+
+
+def test_soft_override_outranks_a_low_confidence_inference():
+    # An override date is Ben's own, so it counts at high confidence even when
+    # the model's inference for the same task is low and would be ignored.
+    a = facts("a", points=1)
+    target = TODAY + timedelta(days=6)
+    o = Overrides(fields={"due_date_inferred": target.isoformat()})
+    e = enr(due_date_inferred=TODAY + timedelta(days=1), due_date_inferred_confidence="low")
+    c = run([a], {"a": e}, {"a": o}).by_gid()["a"].components
+    assert c["effective_due"] == target.isoformat() and c["due_source"] == "inferred"

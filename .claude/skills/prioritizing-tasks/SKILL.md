@@ -95,6 +95,13 @@ Or the CLI, which does the same and prints ref-first TSV: `task-next`,
   overrides `waiting_on`, `impact`, `energy`, `due_date_inferred`,
   `story_points`. Tags beat overrides: `impact:high`, `energy:deep`,
   `waiting:<who>`.
+- **Soft dates.** `due_on` is for hard external deadlines only. A date Ben
+  aims for ("push X to Friday", "reschedule X", a cadence tick) is the
+  `due_date_inferred` override: it counts at high confidence, resolves as
+  `due_source: inferred` (shown `due YYYY-MM-DD~`), caps urgency at
+  `soft_cap_inferred` and never makes a must-do or the overcommitted list.
+  Never write `due_on` for one. Moving a real hard date is an Asana edit
+  (editing-tasks).
 - The ranking is materialised by events; a write is reflected within
   seconds, not instantly — re-read after a write before reporting the new order.
 

@@ -83,7 +83,7 @@ parent (unsupported — do that in Asana).
 ```bash
 curl -s -XPATCH "$BASE/tasks/<gid>" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{"completed": true}'                       # complete (false reopens)
-  -d '{"due_on": "2026-08-15"}'                  # reschedule
+  -d '{"due_on": "2026-08-15"}'                  # reschedule a HARD deadline (see below)
   -d '{"due_on": null}'                          # clear due date (explicit null)
   -d '{"section": "Done"}'                       # move section (name or GID)
   -d '{"project": "Ben'"'"'s Board", "section": "Inbox"}'  # move project (section optional)
@@ -100,6 +100,23 @@ and its subtasks — out of the prioritizer's **Next** until that task completes
 `GET /tasks/<gid>` shows both `dependencies` and `dependents`.
 
 Unknown section/project names return 400 with the valid names — retry with one.
+
+**Due dates are hard deadlines only.** `due_on` holds a date imposed from
+outside the task: a filing or court date, a vendor or agency cutoff, an expiry,
+a scheduled event. A date Ben only *aims* for is a soft date and lives in the
+prioritizer, not Asana:
+
+```bash
+curl -s -XPUT "$BASE/tasks/<gid>/overrides" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"due_date_inferred": "2026-08-15"}'       # set or move a soft date (null clears)
+```
+
+So "push the date", "reschedule" or "get to it next week" on a task with no
+external deadline writes the soft date (or a `snooze_until`, if Ben means "not
+before"). It does not write `due_on`. When you clear a self-set `due_on`, keep
+the old date as the soft date unless Ben says to drop it, and leave a comment
+saying what moved where. Never restore a `due_on` Ben cleared. Design:
+`docs/superpowers/specs/2026-12-07-hard-due-dates-only-design.md`.
 
 **To re-prioritize, send `name` and `priority` together** (priority alone is rejected). Any content field rewrite rewrites the description.
 

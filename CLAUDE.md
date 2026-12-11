@@ -130,6 +130,20 @@ a task in several projects at once by preferring `ASANA_PROJECT_ID`, then the
 managed map's declaration order; a subtask has no memberships and gets no Done
 move at all.
 
+## Due dates are hard deadlines only
+
+An Asana `due_on` means a date imposed from outside the task: a filing or
+court date, a vendor or agency cutoff, an expiry, a scheduled event. A date
+Ben only aims for is a **soft date**, held by the prioritizer as the
+`due_date_inferred` override (`PUT /tasks/{gid}/overrides`). That override
+counts at high confidence, ranks as `due_source = "inferred"` and never enters
+the hard-date must-do, overcommitment or `stale_dates` logic. The pipeline
+(`services/deadline.py`, explicit P0/P1 deadlines only) already complies. The
+agents and skills (`task-builder`, `task-next`, `editing-tasks`,
+`prioritizing-tasks`, `planning-project-tasks`) route self-set targets to the
+override. The open exception is recurrence (next section). Design:
+`docs/superpowers/specs/2026-12-07-hard-due-dates-only-design.md`.
+
 ## Recurring tasks
 
 A task tagged `repeat:3mo` creates its next occurrence when it is completed,

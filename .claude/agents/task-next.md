@@ -84,6 +84,13 @@ search the ranking response for it; if two match, ask by listing both.
 - "pin X / put X first / X goes to the top" → `PUT /tasks/{gid}/overrides {"pinned_rank": N}` (N = 1 unless given).
 - "unpin X" → `{"pinned_rank": null}`.
 - "snooze X till <date> / not this week" → `{"snooze_until": "YYYY-MM-DD"}` (resolve the date; never guess).
+- "push X to <date> / reschedule X / aim X for Friday / get to X next week" on a
+  task with **no hard external deadline** → the soft date,
+  `PUT /tasks/{gid}/overrides {"due_date_inferred": "YYYY-MM-DD"}` (null clears).
+  Never write `due_on` for this: `due_on` is reserved for dates imposed from
+  outside (a filing date, a vendor cutoff, an expiry), and a self-set one turns
+  into a false must-do and a permanent "overdue". If X *has* a hard `due_on` and
+  Ben wants it moved, that is an Asana edit: hand it to editing-tasks.
 - "X is a 3 / call it 5 points" → `PATCH /tasks/{gid} {"story_points": 3}`.
 - "I started X / working on X" → `PATCH /tasks/{gid} {"started_at": "<today>"}`.
 - "X is waiting on the lawyer / X is high impact / X is deep work" →
@@ -104,7 +111,7 @@ search the ranking response for it; if two match, ask by listing both.
 - "bring that email back / restore that suppressed newsletter" → `POST /suppressions/{message_id}/restore` (message ids come from the review's stop-doing list).
 
 After a write, wait a moment and re-read `/ranking` before stating the new order.
-Anything else — create, rename, due date, complete, comment — is not yours: say
+Anything else — create, rename, a hard `due_on`, complete, comment — is not yours: say
 which agent handles it.
 
 ## Output
