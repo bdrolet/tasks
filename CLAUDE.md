@@ -285,7 +285,7 @@ CF URL changes): `docs/asana-webhook-setup.md`.
 
 The Asana consumer skills (`searching-tasks`, `fetching-task`,
 `editing-tasks`, `creating-tasks`, `planning-project-tasks`,
-`prioritizing-tasks`) and the
+`prioritizing-tasks`, `printing-tasks`) and the
 `task-builder` / `task-lister` / `task-commenter` / `task-launcher` /
 `task-next` agents
 live in `.claude/skills/` / `.claude/agents/` and are symlinked into
